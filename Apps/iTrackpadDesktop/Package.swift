@@ -21,6 +21,10 @@ let package = Package(
             name: "iTrackpadDesktopUI",
             targets: ["iTrackpadDesktopUI"]
         ),
+        .executable(
+            name: "iTrackpadDesktop",
+            targets: ["iTrackpadDesktop"]
+        ),
     ],
     dependencies: [
         .package(path: "../../Packages/iTrackpadProtocol"),
@@ -45,6 +49,15 @@ let package = Package(
                 .product(name: "iTrackpadProtocol", package: "iTrackpadProtocol"),
                 "iTrackpadDesktopBluetooth",
                 "iTrackpadDesktopGestures",
+            ]
+        ),
+        .executableTarget(
+            name: "iTrackpadDesktop",
+            dependencies: [
+                "iTrackpadDesktopUI",
+                "iTrackpadDesktopBluetooth",
+                "iTrackpadDesktopGestures",
+                .product(name: "iTrackpadProtocol", package: "iTrackpadProtocol"),
             ]
         ),
         .testTarget(
