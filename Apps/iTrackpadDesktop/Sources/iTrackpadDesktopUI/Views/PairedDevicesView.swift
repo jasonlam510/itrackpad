@@ -6,6 +6,12 @@ import iTrackpadProtocol
 
 /// Apple System Settings -> Bluetooth-style **Paired Devices** view with a full-pane permission gate.
 public struct PairedDevicesView: View {
+    @MainActor
+    private static let releasesQRImage = QRCodeGenerator.makeImage(
+        for: UpdateManager.defaultReleasesPageURL.absoluteString,
+        scale: 6
+    )
+
     public let controller: DesktopAppController
 
     /// Creates the Paired Devices pane bound to `controller`.
@@ -269,10 +275,7 @@ public struct PairedDevicesView: View {
 
             SettingsGroupCard {
                 HStack(alignment: .center, spacing: 14) {
-                    if let qrImage = QRCodeGenerator.makeImage(
-                        for: UpdateManager.defaultReleasesPageURL.absoluteString,
-                        scale: 6
-                    ) {
+                    if let qrImage = Self.releasesQRImage {
                         Image(nsImage: qrImage)
                             .interpolation(.none)
                             .resizable()

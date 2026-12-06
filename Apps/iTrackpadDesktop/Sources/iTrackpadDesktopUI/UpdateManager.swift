@@ -347,7 +347,12 @@ public final class UpdateManager {
         } catch is CancellationError {
             status = .idle
         } catch {
-            status = .failed(error.localizedDescription)
+            let nsError = error as NSError
+            if Task.isCancelled || (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) {
+                status = .idle
+            } else {
+                status = .failed(error.localizedDescription)
+            }
         }
     }
 

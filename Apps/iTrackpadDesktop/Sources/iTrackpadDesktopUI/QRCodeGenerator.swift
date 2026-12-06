@@ -7,6 +7,9 @@ import Foundation
 
 /// Native CoreImage QR code generator for the **Paired Devices** first-run install helper.
 public enum QRCodeGenerator {
+    @MainActor
+    private static let sharedContext = CIContext(options: [.cacheIntermediates: false])
+
     /// Generates a crisp monochrome QR code `NSImage` encoding `string`, or `nil` if invalid.
     @MainActor
     public static func makeImage(for string: String, scale: CGFloat = 8) -> NSImage? {
@@ -26,8 +29,7 @@ public enum QRCodeGenerator {
         let scaledImage = outputImage.transformed(
             by: CGAffineTransform(scaleX: effectiveScale, y: effectiveScale)
         )
-        let context = CIContext(options: nil)
-        guard let cgImage = context.createCGImage(scaledImage, from: scaledImage.extent) else {
+        guard let cgImage = sharedContext.createCGImage(scaledImage, from: scaledImage.extent) else {
             return nil
         }
 

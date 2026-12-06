@@ -163,4 +163,40 @@ struct UpdateManagerTests {
         await manager.checkForUpdatesIfAutomatic(minimumInterval: 3600)
         #expect(fetcher.fetchCount == 2)
     }
+
+    @Test("checkForUpdates treats CancellationError and NSURLErrorCancelled as idle")
+    func checkForUpdatesCancellationSetsIdle() async {
+        let (defaults, suiteName) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let fetcher = MockReleaseVersionFetcher(result: .failure(CancellationError()))
+        let manager = UpdateManager(
+            currentVersion: "1.0.0",
+            userDefaults: defaults,
+            fetcher: fetcher
+        )
+
+        await manager.checkForUpdates()
+        #expect(manager.status == .idle)
+        #expect(manager.lastCheckedAt == nil)
+
+        fetcher.setResult(
+            .failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled))
+        )
+        await manager.checkForUpdates()
+        #expect(manager.status == .idle)
+        #expect(manager.lastCheckedAt == nil)
+    }
+
+    @Test("QRCodeGenerator returns a valid image for a URL and nil for empty string")
+    func qrCodeGeneratorValidAndEmptyInput() {
+        let qrImage = QRCodeGenerator.makeImage(
+            for: UpdateManager.defaultReleasesPageURL.absoluteString,
+            scale: 6
+        )
+        #expect(qrImage != nil)
+        #expect((qrImage?.size.width ?? 0) > 0)
+        #expect((qrImage?.size.height ?? 0) > 0)
+        #expect(QRCodeGenerator.makeImage(for: "") == nil)
+    }
 }
