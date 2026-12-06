@@ -17,6 +17,14 @@ let package = Package(
             name: "iTrackpadDesktopGestures",
             targets: ["iTrackpadDesktopGestures"]
         ),
+        .library(
+            name: "iTrackpadDesktopUI",
+            targets: ["iTrackpadDesktopUI"]
+        ),
+        .executable(
+            name: "iTrackpadDesktop",
+            targets: ["iTrackpadDesktop"]
+        ),
     ],
     dependencies: [
         .package(path: "../../Packages/iTrackpadProtocol"),
@@ -35,6 +43,23 @@ let package = Package(
                 "iTrackpadDesktopBluetooth",
             ]
         ),
+        .target(
+            name: "iTrackpadDesktopUI",
+            dependencies: [
+                .product(name: "iTrackpadProtocol", package: "iTrackpadProtocol"),
+                "iTrackpadDesktopBluetooth",
+                "iTrackpadDesktopGestures",
+            ]
+        ),
+        .executableTarget(
+            name: "iTrackpadDesktop",
+            dependencies: [
+                "iTrackpadDesktopUI",
+                "iTrackpadDesktopBluetooth",
+                "iTrackpadDesktopGestures",
+                .product(name: "iTrackpadProtocol", package: "iTrackpadProtocol"),
+            ]
+        ),
         .testTarget(
             name: "iTrackpadDesktopBluetoothTests",
             dependencies: [
@@ -47,6 +72,15 @@ let package = Package(
             dependencies: [
                 "iTrackpadDesktopGestures",
                 "iTrackpadDesktopBluetooth",
+                .product(name: "iTrackpadProtocol", package: "iTrackpadProtocol"),
+            ]
+        ),
+        .testTarget(
+            name: "iTrackpadDesktopUITests",
+            dependencies: [
+                "iTrackpadDesktopUI",
+                "iTrackpadDesktopBluetooth",
+                "iTrackpadDesktopGestures",
                 .product(name: "iTrackpadProtocol", package: "iTrackpadProtocol"),
             ]
         ),
