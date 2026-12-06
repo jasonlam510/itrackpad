@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+poc/m2-virtual-hid/m2-virtual-hid
+poc/m2-virtual-hid/m2-virtual-hid-entitled
+poc/m1-event-inject/m1-event-inject
+poc/m0-ble-mac/m0-ble-mac
+poc/m0-ble-ios/build/
+poc/m1-event-inject/verify-extra-gestures
+poc/m1-event-inject/verify-extra-2
+xcuserdata/
+DerivedData/
