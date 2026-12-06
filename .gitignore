@@ -9,3 +9,7 @@ poc/m1-event-inject/verify-extra-gestures
 poc/m1-event-inject/verify-extra-2
 xcuserdata/
 DerivedData/
+
+# AI dev files
+**/.claude/
+**/.agents/skills/

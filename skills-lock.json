@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "commit": {
+      "commit": "1fe705cea70d9c49d8a930af254fc58ad2eefa66",
+      "computedHash": "9bed55c0f3cb2a05290d873bf1fc970f8f29961bfb02d5f8875c9b211242ff1a",
+      "skillPath": "skills/commit/SKILL.md",
+      "source": "jasonlam510/skills",
+      "sourceType": "github"
+    },
+    "pm": {
+      "commit": "1fe705cea70d9c49d8a930af254fc58ad2eefa66",
+      "computedHash": "224626e162d626df0d08d87a90751dbc98feaf8ad5c7bf9edf826b0cdef9f006",
+      "skillPath": "skills/pm/SKILL.md",
+      "source": "jasonlam510/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
