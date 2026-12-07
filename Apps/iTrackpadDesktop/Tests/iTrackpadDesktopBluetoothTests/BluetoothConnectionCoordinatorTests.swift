@@ -980,4 +980,129 @@ struct BluetoothConnectionCoordinatorTests {
         try transport.simulateIncomingMessage(.touchFrame(liveTouch2), from: phoneID, attemptID: attempt2)
         #expect(deliveredFrames.withLock { $0 } == [liveTouch2])
     }
+
+    @Test("Pauses BLE scanning when connected unless discovery scanning is enabled, and resumes on disconnect/timeout/forget")
+    func discoveryScanningPausesWhileConnectedAndResumesOnDisconnectTimeoutAndForget() {
+        let phoneID = UUID()
+        let nearbyID = UUID()
+        let harness = makeHarness(
+            seedDevices: [PairedDevice(id: phoneID, name: "Jason's iPhone")],
+            configuration: BluetoothCoordinatorConfiguration(
+                nearbyAdvertisementTimeout: 10.0,
+                maintenanceInterval: 0,
+                heartbeatInterval: 3.0,
+                maxMissedHeartbeats: 2,
+                rxRateWindow: 1.0,
+                observeSystemWakeNotifications: false
+            )
+        )
+        defer { harness.cleanup() }
+
+        // Start while disconnected -> scanning active
+        harness.coordinator.start()
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 0)
+
+        // Toggling discovery scanning while disconnected does not interrupt or duplicate active scanning
+        harness.coordinator.setDiscoveryScanningEnabled(true)
+        harness.coordinator.setDiscoveryScanningEnabled(false)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 0)
+
+        // Nearby unpaired device discovered before connecting
+        harness.transport.simulateDiscovery(id: nearbyID, name: "Guest iPhone", rssi: -52)
+        #expect(harness.coordinator.nearbyDevices.map(\.id) == [nearbyID])
+
+        // While connecting (before L2CAP opens), scanning stays active
+        harness.coordinator.connect(id: phoneID)
+        #expect(harness.coordinator.connectionState == .connecting(phoneID))
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.stopScanningCount == 0)
+
+        // Opening L2CAP with discovery disabled pauses scanning and clears stale nearby entries
+        harness.transport.simulateConnectSuccess(id: phoneID, name: "Jason's iPhone")
+        #expect(harness.coordinator.connectionState == .connected(phoneID))
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 1)
+        #expect(harness.coordinator.nearbyDevices.isEmpty)
+
+        // Late in-flight advertisement arriving while paused must not re-populate nearbyDevices
+        harness.transport.simulateDiscovery(id: nearbyID, name: "Guest iPhone", rssi: -50)
+        #expect(harness.coordinator.nearbyDevices.isEmpty)
+
+        // System wake while connected and discovery disabled must NOT restart idle scanning
+        harness.coordinator.handleSystemWake()
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 1)
+
+        // Enabling discovery scanning while connected resumes scanning idempotently
+        harness.coordinator.setDiscoveryScanningEnabled(true)
+        harness.coordinator.setDiscoveryScanningEnabled(true)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == true)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 2)
+        #expect(harness.transport.stopScanningCount == 1)
+
+        // Disabling discovery scanning while connected pauses scanning idempotently
+        harness.coordinator.setDiscoveryScanningEnabled(false)
+        harness.coordinator.setDiscoveryScanningEnabled(false)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 2)
+        #expect(harness.transport.stopScanningCount == 2)
+
+        // 1) Unexpected disconnect resumes scanning immediately
+        harness.transport.simulateDidDisconnect(id: phoneID, errorDescription: "Link lost")
+        #expect(harness.coordinator.connectionState == .scanning)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 3)
+        #expect(harness.transport.stopScanningCount == 2)
+
+        // System wake while disconnected refreshes scanning
+        harness.coordinator.handleSystemWake()
+        #expect(harness.transport.startScanningCount == 4)
+
+        // 2) Reconnect -> pause -> explicit disconnect() resumes scanning immediately
+        harness.coordinator.connect(id: phoneID)
+        harness.transport.simulateConnectSuccess(id: phoneID, name: "Jason's iPhone")
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.stopScanningCount == 3)
+
+        harness.coordinator.disconnect()
+        #expect(harness.coordinator.connectionState == .scanning)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 5)
+
+        // 3) Reconnect -> pause -> heartbeat timeout resumes scanning immediately
+        harness.coordinator.connect(id: phoneID)
+        harness.transport.simulateConnectSuccess(id: phoneID, name: "Jason's iPhone")
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.stopScanningCount == 4)
+
+        harness.clock.advance(by: 3.0)
+        harness.coordinator.performMaintenanceTick() // ping #1
+        harness.clock.advance(by: 3.0)
+        harness.coordinator.performMaintenanceTick() // missed 1, ping #2
+        harness.clock.advance(by: 3.0)
+        harness.coordinator.performMaintenanceTick() // missed 2 -> timeout
+        #expect(harness.coordinator.connectionState == .scanning)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 6)
+
+        // 4) Reconnect -> pause -> forgetDevice(id:) resumes scanning immediately
+        harness.coordinator.connect(id: phoneID)
+        harness.transport.simulateConnectSuccess(id: phoneID, name: "Jason's iPhone")
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.stopScanningCount == 5)
+
+        harness.coordinator.forgetDevice(id: phoneID)
+        #expect(harness.coordinator.connectionState == .scanning)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 7)
+    }
 }

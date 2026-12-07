@@ -61,4 +61,18 @@ struct PopoverNavigationModelTests {
         #expect(model.shouldShowPermissionGate(for: .configuration, status: readyStatus) == false)
         #expect(model.shouldShowPermissionGate(for: .about, status: readyStatus) == false)
     }
+
+    @Test("Notifies onSelectionChange only when selectedSection actually changes")
+    func notifiesOnSelectionChange() {
+        let model = PopoverNavigationModel(permissionsStatus: readyStatus, pairedDevices: sampleDevices)
+        var changes: [SidebarSection] = []
+        model.onSelectionChange = { changes.append($0) }
+
+        model.selectedSection = .configuration // same value -> no notification
+        model.selectedSection = .pairedDevices
+        model.selectedSection = .pairedDevices // same value -> no notification
+        model.applyDefaultSelection(permissionsStatus: readyStatus, pairedDevices: sampleDevices) // -> .configuration
+
+        #expect(changes == [.pairedDevices, .configuration])
+    }
 }

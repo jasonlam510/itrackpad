@@ -9,7 +9,16 @@ import iTrackpadDesktopBluetooth
 @Observable
 public final class PopoverNavigationModel {
     /// Currently active sidebar destination displayed in the right content pane.
-    public var selectedSection: SidebarSection
+    public var selectedSection: SidebarSection {
+        didSet {
+            if selectedSection != oldValue {
+                onSelectionChange?(selectedSection)
+            }
+        }
+    }
+
+    /// Invoked on `@MainActor` whenever ``selectedSection`` changes.
+    @ObservationIgnored public var onSelectionChange: (@MainActor (SidebarSection) -> Void)?
 
     /// Initializes navigation selection from current permission readiness and **Paired iPhone** count.
     public init(permissionsStatus: PermissionStatus, pairedDeviceCount: Int) {

@@ -87,6 +87,12 @@ private final class MockUIBLETransport: BLETransportProtocol, @unchecked Sendabl
         handler?(.didOpenL2CAPChannel(id: id, attemptID: attemptID, name: name, psm: 192))
     }
 
+    func simulateDidDisconnect(id: UUID, errorDescription: String? = nil) {
+        let attemptID = lastAttemptID(for: id)
+        let handler = lock.withLock { $0.eventHandler }
+        handler?(.didDisconnect(id: id, attemptID: attemptID, errorDescription: errorDescription))
+    }
+
     func simulateIncomingMessage(_ message: ProtocolMessage, from id: UUID) throws {
         let attemptID = lastAttemptID(for: id)
         let encoded = try ProtocolCodec.encode(message)
@@ -413,6 +419,110 @@ struct DesktopAppControllerTests {
         harness.controller.handlePopoverClosed()
         #expect(harness.controller.isPopoverOpen == false)
         #expect(harness.permissionsMonitor.isPolling == false)
+    }
+
+    @Test("Popover visibility and sidebar section control BLE discovery scanning only while connected")
+    func popoverAndSidebarSectionControlDiscoveryScanningWhenConnected() async throws {
+        let phone = PairedDevice(id: UUID(), name: "Jason's iPhone")
+        let harness = makeHarness(
+            initialAXGranted: true,
+            initialBTState: .authorized,
+            seededDevices: [phone]
+        )
+        defer { harness.cleanup() }
+
+        harness.controller.start()
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 0)
+
+        // While disconnected, popover and sidebar changes must keep scanning continuously active
+        harness.controller.handlePopoverOpened()
+        #expect(harness.controller.navigationModel.selectedSection == .configuration)
+        harness.controller.selectSection(.pairedDevices)
+        harness.controller.selectSection(.about)
+        harness.controller.handlePopoverClosed()
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 0)
+
+        // Connect while popover is closed -> scanning pauses automatically
+        harness.controller.connect(deviceID: phone.id)
+        harness.transport.simulateConnectSuccess(id: phone.id, name: phone.name)
+        for _ in 0..<50 {
+            if harness.controller.isConnected { break }
+            await Task.yield()
+        }
+        #expect(harness.controller.isConnected == true)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 1)
+
+        // Opening popover defaults to Configuration (paired & ready) -> scanning stays paused
+        harness.controller.handlePopoverOpened()
+        #expect(harness.controller.navigationModel.selectedSection == .configuration)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 1)
+        #expect(harness.transport.stopScanningCount == 1)
+
+        // Switching to Paired Devices resumes discovery scanning while connected
+        harness.controller.selectSection(.pairedDevices)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == true)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 2)
+        #expect(harness.transport.stopScanningCount == 1)
+
+        // Switching to About pauses scanning again
+        harness.controller.selectSection(.about)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 2)
+        #expect(harness.transport.stopScanningCount == 2)
+
+        // Direct navigationModel mutation also updates scanning reactively so UI/tests never drift
+        harness.controller.navigationModel.selectedSection = .pairedDevices
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == true)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 3)
+        #expect(harness.transport.stopScanningCount == 2)
+
+        // Closing popover while on Paired Devices pauses scanning
+        harness.controller.handlePopoverClosed()
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 3)
+        #expect(harness.transport.stopScanningCount == 3)
+
+        // Reopening popover resets to Configuration without briefly starting a scan
+        harness.controller.handlePopoverOpened()
+        #expect(harness.controller.navigationModel.selectedSection == .configuration)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.startScanningCount == 3)
+        #expect(harness.transport.stopScanningCount == 3)
+        harness.controller.handlePopoverClosed()
+
+        // Unexpected disconnect while popover is closed immediately resumes scanning
+        harness.transport.simulateDidDisconnect(id: phone.id, errorDescription: "Link lost")
+        for _ in 0..<50 {
+            if !harness.controller.isConnected { break }
+            await Task.yield()
+        }
+        #expect(harness.controller.isConnected == false)
+        #expect(harness.coordinator.isScanningActive == true)
+        #expect(harness.transport.startScanningCount == 4)
+        #expect(harness.transport.stopScanningCount == 3)
+
+        // Stopping controller clears discovery scanning flag and stops transport scan
+        harness.controller.handlePopoverOpened()
+        harness.controller.selectSection(.pairedDevices)
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == true)
+        harness.controller.stop()
+        #expect(harness.coordinator.isDiscoveryScanningEnabled == false)
+        #expect(harness.coordinator.isScanningActive == false)
+        #expect(harness.transport.stopScanningCount == 4)
     }
 
     @Test("QRCodeGenerator produces an image for valid URLs and nil for empty strings")

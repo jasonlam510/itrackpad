@@ -94,7 +94,7 @@ public struct MenuBarPopoverView: View {
         let isSelected = controller.navigationModel.selectedSection == section
 
         return Button {
-            controller.navigationModel.selectedSection = section
+            controller.selectSection(section)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: section.systemImage)
