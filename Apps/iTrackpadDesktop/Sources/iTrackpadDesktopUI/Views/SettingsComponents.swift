@@ -181,3 +181,96 @@ struct SignalStrengthBarsView: View {
         .accessibilityLabel("Signal strength \(activeBars) of 3 bars")
     }
 }
+
+/// Clean-room vector representation of the classic Bluetooth bind-rune.
+struct BluetoothRuneShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        guard rect.size.width.isFinite,
+              rect.size.height.isFinite,
+              rect.size.width > 0,
+              rect.size.height > 0
+        else {
+            return Path()
+        }
+
+        let height = min(rect.height, rect.width / 0.50)
+        let halfH = height / 2
+        let rightDX = halfH * 0.54
+        let leftDX = halfH * 0.46
+        let spineX = rect.midX - (rightDX - leftDX) / 2
+        let midY = rect.midY
+        // Keep both diagonal crossings collinear through (spineX, midY) without a kink.
+        let leftDY = halfH * 0.50 * (leftDX / rightDX)
+
+        var path = Path()
+        path.move(to: CGPoint(x: spineX - leftDX, y: midY - leftDY))
+        path.addLine(to: CGPoint(x: spineX + rightDX, y: midY + halfH * 0.50))
+        path.addLine(to: CGPoint(x: spineX, y: midY + halfH))
+        path.addLine(to: CGPoint(x: spineX, y: midY - halfH))
+        path.addLine(to: CGPoint(x: spineX + rightDX, y: midY - halfH * 0.50))
+        path.addLine(to: CGPoint(x: spineX - leftDX, y: midY + leftDY))
+        return path
+    }
+}
+
+/// Opaque blue rounded-square badge matching Apple System Settings icon tiles.
+struct SystemSettingsIconBadge<Content: View>: View {
+    let size: CGFloat
+    private let content: Content
+
+    init(size: CGFloat = 34, @ViewBuilder content: () -> Content) {
+        self.size = size
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background {
+                ZStack {
+                    Color.blue
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.16), Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                .clipShape(RoundedRectangle(cornerRadius: size * (8.0 / 34.0), style: .continuous))
+            }
+    }
+}
+
+/// Apple System Settings-style blue Accessibility badge icon.
+struct AccessibilitySettingsIcon: View {
+    var size: CGFloat = 30
+
+    var body: some View {
+        SystemSettingsIconBadge(size: size) {
+            Image(systemName: "accessibility")
+                .font(.system(size: size * 0.62, weight: .medium))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Apple System Settings-style blue Bluetooth badge icon.
+struct BluetoothSettingsIcon: View {
+    var size: CGFloat = 34
+
+    var body: some View {
+        SystemSettingsIconBadge(size: size) {
+            BluetoothRuneShape()
+                .stroke(
+                    Color.white,
+                    style: StrokeStyle(
+                        lineWidth: max(1.4, size * 0.060),
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+                .frame(width: size * 0.62, height: size * 0.62)
+        }
+        .accessibilityHidden(true)
+    }
+}

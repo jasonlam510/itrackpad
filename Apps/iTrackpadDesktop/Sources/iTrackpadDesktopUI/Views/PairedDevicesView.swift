@@ -40,12 +40,6 @@ public struct PairedDevicesView: View {
 
                     Text("Permissions Required")
                         .font(.title3.weight(.semibold))
-
-                    Text("iTrackpad Desktop needs macOS Accessibility and Bluetooth access to pair with your iPhone and translate Touch Frames into macOS gestures.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 8)
 
@@ -71,10 +65,8 @@ public struct PairedDevicesView: View {
 
     private var accessibilityGateRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "figure.wave.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.orange)
+            HStack(spacing: 12) {
+                AccessibilitySettingsIcon(size: 30)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Accessibility")
@@ -104,10 +96,8 @@ public struct PairedDevicesView: View {
 
     private func bluetoothGateRow(for state: BluetoothAuthorizationState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "antenna.radiowaves.left.and.right.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color.blue)
+            HStack(spacing: 12) {
+                BluetoothSettingsIcon(size: 30)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Bluetooth")
@@ -180,14 +170,7 @@ public struct PairedDevicesView: View {
         return SettingsGroupCard {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
-                    Image(systemName: "antenna.radiowaves.left.and.right")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            Color.accentColor,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
+                    BluetoothSettingsIcon(size: 34)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Bluetooth")
