@@ -23,12 +23,15 @@ Use Conventional Commits (see the `commit` skill).
 
 ### Scopes
 
-- Allowed scopes: none.
-- Omit scope on every commit: `type: description`.
+- Allowed scopes:
+  - `app` — iOS app (`Apps/iTrackpad`)
+  - `desktop` — macOS desktop app (`Apps/iTrackpadDesktop`)
+  - `app, desktop` — changes applying to both apps (e.g. `Packages/iTrackpadProtocol` or cross-app changes): `type(app, desktop): description`
+- Omit scope when: the change is repo-wide and not directly related to the application (e.g. `README.md`, CI, docs, agent config/skills): `type: description`.
 - Append `refs: #<issue>` as a footer on issue commits, and never add AI `Co-authored-by` trailers.
 
 ## Review & Merge Pipeline
 
-- Implementation subagents follow the `commit` skill (Conventional Commits, no scopes, logical commit units, `refs: #<issue>` footer) and open a PR against `main` without merging.
+- Implementation subagents follow the `commit` skill (Conventional Commits using `### Scopes` above, logical commit units, `refs: #<issue>` footer) and open a PR against `main` without merging.
 - Every issue PR is reviewed by two independent Gemini 4 Hydrogen (`gemini-4-hydrogen`) code reviewers (overriding the `pm` skill's default model selection).
-- After both Hydrogen reviewers report zero findings and checks/builds pass, the orchestrator merges the PR into `main` using the `commit` skill's Conventional Commits merge commit message (`type: description`, bullet list, `refs: #<issue>`, `pr: #<N>`), deletes the branch, and pulls `main`.
+- After both Hydrogen reviewers report zero findings and checks/builds pass, the orchestrator merges the PR into `main` using the `commit` skill's Conventional Commits merge commit message (`type[(scope)]: description`, bullet list, `refs: #<issue>`, `pr: #<N>`), deletes the branch, and pulls `main`.
