@@ -33,11 +33,18 @@ public struct AboutView: View {
                     .frame(width: 52, height: 52)
                     .background(
                         LinearGradient(
-                            colors: [Color.accentColor, Color.accentColor.opacity(0.75)],
+                            colors: [
+                                Color(red: 0.04, green: 0.52, blue: 1.00),
+                                Color(red: 0.00, green: 0.39, blue: 0.90),
+                            ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)
                     )
 
                 VStack(alignment: .leading, spacing: 3) {
