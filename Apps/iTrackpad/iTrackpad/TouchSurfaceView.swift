@@ -22,6 +22,7 @@ final class TouchSurfaceUIView: UIView {
     var orientation: LandscapeOrientation = .landscape270
     var isSurfaceDimmed: Bool = false
 
+    var isTransportBackedUp: (() -> Bool)?
     var onTouchFrame: (([TouchSample], TouchFrameFlags, CFTimeInterval) -> Void)?
     var onActiveTouchCountChanged: ((Int) -> Void)?
     var onTouchActivity: (() -> Void)?
@@ -188,17 +189,30 @@ final class TouchSurfaceUIView: UIView {
     private func emit(event: UIEvent?) {
         guard let allTouches = event?.allTouches, bounds.width > 0, bounds.height > 0 else { return }
 
-        // Unpack 120 Hz coalescedTouches(for:) during single-finger moves for maximum pointer smoothness.
+        // Unpack 120 Hz coalescedTouches(for:) during single-finger moves when the L2CAP stream has headroom.
         if allTouches.count == 1,
            let single = allTouches.first,
            single.phase == .moved,
            let coalesced = event?.coalescedTouches(for: single),
            coalesced.count > 1 {
             let id = slotID(for: single)
-            let flags = currentFlags(coalesced: true)
-            for coalescedTouch in coalesced {
-                let sample = makeSample(id: id, phase: .moved, touch: coalescedTouch)
-                onTouchFrame?([sample], flags, coalescedTouch.timestamp)
+            if isTransportBackedUp?() == true {
+                let latestTouch = coalesced.last ?? single
+                let sample = makeSample(id: id, phase: .moved, touch: latestTouch)
+                onTouchFrame?([sample], currentFlags(coalesced: false), latestTouch.timestamp)
+            } else {
+                let flags = currentFlags(coalesced: true)
+                let lastIndex = coalesced.index(before: coalesced.endIndex)
+                var index = coalesced.startIndex
+                while index < coalesced.endIndex {
+                    if index > coalesced.startIndex && index < lastIndex && isTransportBackedUp?() == true {
+                        index = lastIndex
+                    }
+                    let coalescedTouch = coalesced[index]
+                    let sample = makeSample(id: id, phase: .moved, touch: coalescedTouch)
+                    onTouchFrame?([sample], flags, coalescedTouch.timestamp)
+                    index = coalesced.index(after: index)
+                }
             }
             reportActiveCount(1)
             return
@@ -278,6 +292,7 @@ final class TrackpadHostViewController: UIViewController {
 struct TouchSurfaceView: UIViewControllerRepresentable {
     let orientation: LandscapeOrientation
     let isDimmed: Bool
+    let isTransportBackedUp: () -> Bool
     let onTouchFrame: ([TouchSample], TouchFrameFlags, CFTimeInterval) -> Void
     let onActiveTouchCountChanged: (Int) -> Void
     let onTouchActivity: () -> Void
@@ -301,6 +316,7 @@ struct TouchSurfaceView: UIViewControllerRepresentable {
     private func configure(_ surfaceView: TouchSurfaceUIView) {
         surfaceView.orientation = orientation
         surfaceView.isSurfaceDimmed = isDimmed
+        surfaceView.isTransportBackedUp = isTransportBackedUp
         surfaceView.onTouchFrame = onTouchFrame
         surfaceView.onActiveTouchCountChanged = onActiveTouchCountChanged
         surfaceView.onTouchActivity = onTouchActivity

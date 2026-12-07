@@ -19,6 +19,9 @@ struct ContentView: View {
             TouchSurfaceView(
                 orientation: server.devicePreferences.orientation,
                 isDimmed: idleDimController.isDimmed,
+                isTransportBackedUp: {
+                    server.hasTransportBackpressure
+                },
                 onTouchFrame: { samples, flags, timestamp in
                     server.sendTouchFrame(samples: samples, flags: flags, timestampSeconds: timestamp)
                 },

@@ -67,6 +67,14 @@ final class BLETouchServer: NSObject, ObservableObject, CBPeripheralManagerDeleg
         hzDecayTask?.cancel()
     }
 
+    /// Fast, allocation-free check indicating whether the L2CAP output stream currently has backpressure.
+    var hasTransportBackpressure: Bool {
+        guard let out = outputStream, out.hasSpaceAvailable else {
+            return true
+        }
+        return !pendingPackets.isEmpty || inFlightOffset < inFlightData.count
+    }
+
     /// Encodes and queues a Touch Frame for low-latency L2CAP transmission.
     func sendTouchFrame(samples: [TouchSample], flags: TouchFrameFlags, timestampSeconds: CFTimeInterval) {
         guard outputStream != nil else { return }
@@ -109,16 +117,18 @@ final class BLETouchServer: NSObject, ObservableObject, CBPeripheralManagerDeleg
 
     private func enqueue(message: ProtocolMessage, isCritical: Bool, isTouchFrame: Bool) {
         guard let encoded = try? ProtocolCodec.encode(message) else { return }
+        let packet = QueuedPacket(data: encoded, isCritical: isCritical, isTouchFrame: isTouchFrame)
 
-        // Keep queue shallow for minimum cursor latency while never dropping critical transitions.
-        if !isCritical && pendingPackets.count >= 4 {
-            if let dropIndex = pendingPackets.firstIndex(where: { !$0.isCritical }) {
-                pendingPackets.remove(at: dropIndex)
+        // Under L2CAP backpressure, replace the latest queued non-critical move after the last critical packet
+        // so cursor updates stay current without dropping or reordering critical transitions.
+        if !isCritical && isTouchFrame {
+            let searchStart = pendingPackets.lastIndex(where: \.isCritical).map { $0 + 1 } ?? pendingPackets.startIndex
+            if let existingMoveIndex = pendingPackets[searchStart...].firstIndex(where: { !$0.isCritical && $0.isTouchFrame }) {
+                pendingPackets[existingMoveIndex] = packet
+                return
             }
         }
-        pendingPackets.append(
-            QueuedPacket(data: encoded, isCritical: isCritical, isTouchFrame: isTouchFrame)
-        )
+        pendingPackets.append(packet)
     }
 
     private func flushQueue() {
@@ -291,6 +301,14 @@ final class BLETouchServer: NSObject, ObservableObject, CBPeripheralManagerDeleg
 
     // MARK: - Channel Lifecycle
 
+    private func startAdvertising(using peripheral: CBPeripheralManager) {
+        guard peripheral.state == .poweredOn, publishedPSM != nil else { return }
+        peripheral.startAdvertising([
+            CBAdvertisementDataServiceUUIDsKey: [Self.serviceUUID],
+            CBAdvertisementDataLocalNameKey: "iTrackpad",
+        ])
+    }
+
     private func closeChannel(resetStatus: Bool = true) {
         hzDecayTask?.cancel()
         hzDecayTask = nil
@@ -315,8 +333,11 @@ final class BLETouchServer: NSObject, ObservableObject, CBPeripheralManagerDeleg
 
         if resetStatus {
             if publishedPSM != nil {
-                connectionState = .advertising
-                statusText = "Waiting for Mac"
+                if let peripheral = peripheralManager, peripheral.state == .poweredOn {
+                    startAdvertising(using: peripheral)
+                    connectionState = .advertising
+                    statusText = "Waiting for Mac"
+                }
             } else if peripheralManager?.state == .poweredOn {
                 connectionState = .starting
                 statusText = "Publishing L2CAP…"
@@ -334,6 +355,10 @@ final class BLETouchServer: NSObject, ObservableObject, CBPeripheralManagerDeleg
                 connectionState = .starting
                 statusText = "Publishing L2CAP…"
                 peripheral.publishL2CAPChannel(withEncryption: true)
+            } else if publishedPSM != nil && !isConnected {
+                startAdvertising(using: peripheral)
+                connectionState = .advertising
+                statusText = "Waiting for Mac"
             }
         case .poweredOff:
             isPublishingL2CAP = false
@@ -402,11 +427,8 @@ final class BLETouchServer: NSObject, ObservableObject, CBPeripheralManagerDeleg
             return
         }
 
-        peripheral.startAdvertising([
-            CBAdvertisementDataServiceUUIDsKey: [Self.serviceUUID],
-            CBAdvertisementDataLocalNameKey: "iTrackpad",
-        ])
         if !isConnected {
+            startAdvertising(using: peripheral)
             connectionState = .advertising
             statusText = "Waiting for Mac"
         }
@@ -429,6 +451,7 @@ final class BLETouchServer: NSObject, ObservableObject, CBPeripheralManagerDeleg
         guard let channel else { return }
 
         closeChannel(resetStatus: false)
+        peripheral.stopAdvertising()
         activeChannel = channel
 
         if let central = channel.peer as? CBCentral {
