@@ -126,8 +126,12 @@ public final class DesktopAppController {
         settingsStore.onSettingsChanged = { [weak self] _ in
             self?.syncDevicePreferences()
         }
+        self.navigationModel.onSelectionChange = { [weak self] _ in
+            self?.syncDiscoveryScanning()
+        }
 
         syncDevicePreferences()
+        syncDiscoveryScanning()
     }
 
     /// Creates a production controller wired to live macOS CoreBluetooth, Accessibility, HID synthesis, and UserDefaults.
@@ -185,6 +189,7 @@ public final class DesktopAppController {
             pairedDevices: bluetoothCoordinator.pairedDevices
         )
         syncPermissionPolling()
+        syncDiscoveryScanning()
 
         if checkForUpdatesOnStart && updateManager.automaticallyChecksForUpdates {
             let task = Task { @MainActor [weak self] in
@@ -203,6 +208,7 @@ public final class DesktopAppController {
         isStarted = false
         isPopoverOpen = false
         permissionsMonitor.stopPolling()
+        syncDiscoveryScanning()
 
         if runtimePipeline.isRunning {
             runtimePipeline.stop()
@@ -215,7 +221,7 @@ public final class DesktopAppController {
         }
     }
 
-    /// Refreshes permissions/login state, applies default section routing, and speeds up permission polling while visible.
+    /// Refreshes permissions/login state, applies default section routing, speeds up permission polling, and syncs discovery scanning.
     public func handlePopoverOpened() {
         isPopoverOpen = true
         _ = permissionsMonitor.refresh()
@@ -226,12 +232,20 @@ public final class DesktopAppController {
             pairedDevices: bluetoothCoordinator.pairedDevices
         )
         syncPermissionPolling()
+        syncDiscoveryScanning()
     }
 
-    /// Slows or stops permission polling when the menu bar popover closes.
+    /// Slows or stops permission polling and pauses idle discovery scanning when the menu bar popover closes.
     public func handlePopoverClosed() {
         isPopoverOpen = false
         syncPermissionPolling()
+        syncDiscoveryScanning()
+    }
+
+    /// Switches the active sidebar section in the menu bar popover and updates BLE discovery scanning.
+    public func selectSection(_ section: SidebarSection) {
+        navigationModel.selectedSection = section
+        syncDiscoveryScanning()
     }
 
     /// Synchronizes Bluetooth scanning and ``TrackpadRuntimePipeline`` state against current macOS permissions.
@@ -330,6 +344,13 @@ public final class DesktopAppController {
     }
 
     // MARK: - Private Helpers
+
+    private func syncDiscoveryScanning() {
+        let shouldEnableDiscovery = isStarted
+            && isPopoverOpen
+            && navigationModel.selectedSection == .pairedDevices
+        bluetoothCoordinator.setDiscoveryScanningEnabled(shouldEnableDiscovery)
+    }
 
     private func syncPermissionPolling() {
         guard isStarted else {

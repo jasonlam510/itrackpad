@@ -125,6 +125,12 @@ public final class BluetoothConnectionCoordinator {
     /// Whether explicit `disconnect()` has suppressed launch/wake auto-reconnect for multi-Mac handoff.
     public private(set) var isAutoReconnectSuppressed: Bool = false
 
+    /// Whether active discovery scanning should stay enabled even while connected (e.g. Paired Devices pane visible).
+    public private(set) var isDiscoveryScanningEnabled: Bool = false
+
+    /// Whether the underlying BLE transport is currently scanning for peripherals.
+    public private(set) var isScanningActive: Bool = false
+
     /// Active **Device Preferences** synced to the connected **Paired iPhone**.
     public private(set) var devicePreferences: DevicePreferences
 
@@ -183,6 +189,7 @@ public final class BluetoothConnectionCoordinator {
     )
 
     @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var isTransportScanning = false
     @ObservationIgnored private var userInitiatedConnectID: UUID?
     @ObservationIgnored private var pendingTransportConnectID: UUID?
     @ObservationIgnored private var nextAttemptID: UInt64 = 0
@@ -269,15 +276,22 @@ public final class BluetoothConnectionCoordinator {
         startMaintenanceTaskIfNeeded()
 
         bluetoothState = transport.bluetoothState
-        transport.startScanning()
 
         if bluetoothState == .authorized {
             if connectionState == .disconnected {
                 setConnectionState(.scanning)
             }
+            syncTransportScanning()
             attemptAutoReconnectIfEligible()
         } else {
             setConnectionState(.disconnected)
+            if bluetoothState == .notDetermined && !isTransportScanning {
+                // Trigger lazy CBCentralManager creation so macOS prompts Bluetooth authorization.
+                isTransportScanning = true
+                transport.startScanning()
+            } else {
+                syncTransportScanning()
+            }
         }
     }
 
@@ -286,7 +300,6 @@ public final class BluetoothConnectionCoordinator {
         isStarted = false
         cancelMaintenanceTask()
         removeWakeObserver()
-        transport.stopScanning()
         userInitiatedConnectID = nil
         currentAttemptID = nil
 
@@ -306,6 +319,17 @@ public final class BluetoothConnectionCoordinator {
         rxHz = 0
         nearbyDevices.removeAll()
         setConnectionState(.disconnected)
+        syncTransportScanning()
+    }
+
+    /// Controls whether BLE discovery scanning remains active while an L2CAP session is connected.
+    ///
+    /// Scanning stays active automatically whenever Bluetooth is authorized and no **Paired iPhone** is connected.
+    /// While connected, scanning is paused unless `enabled` is `true` (for example, while the Paired Devices pane is visible).
+    public func setDiscoveryScanningEnabled(_ enabled: Bool) {
+        guard isDiscoveryScanningEnabled != enabled else { return }
+        isDiscoveryScanningEnabled = enabled
+        syncTransportScanning()
     }
 
     /// Connects to a nearby iPhone (triggering native encrypted BLE pairing) or a **Paired iPhone**.
@@ -396,15 +420,15 @@ public final class BluetoothConnectionCoordinator {
         pairedDevices = pairedDeviceStore.pairedDevices
     }
 
-    /// Handles macOS system wake by refreshing scanning and auto-reconnecting only if not explicitly disconnected.
+    /// Handles macOS system wake by refreshing scanning when needed and auto-reconnecting only if not explicitly disconnected.
     public func handleSystemWake() {
         guard isStarted, bluetoothState == .authorized else {
             return
         }
-        transport.startScanning()
         if connectionState == .disconnected {
             setConnectionState(.scanning)
         }
+        syncTransportScanning(forceRestart: true)
         attemptAutoReconnectIfEligible()
     }
 
@@ -561,10 +585,10 @@ public final class BluetoothConnectionCoordinator {
 
         if newState == .authorized {
             if isStarted {
-                transport.startScanning()
                 if connectionState == .disconnected {
                     setConnectionState(.scanning)
                 }
+                syncTransportScanning()
                 attemptAutoReconnectIfEligible()
             }
         } else {
@@ -579,6 +603,7 @@ public final class BluetoothConnectionCoordinator {
             rxHz = 0
             nearbyDevices.removeAll()
             setConnectionState(.disconnected)
+            syncTransportScanning()
             if let activeOrPendingID {
                 transport.disconnect(from: activeOrPendingID)
             }
@@ -595,6 +620,11 @@ public final class BluetoothConnectionCoordinator {
             if id == pairedDeviceStore.lastConnectedDeviceID {
                 attemptAutoReconnectIfEligible()
             }
+            return
+        }
+
+        // Ignore late in-flight advertisements arriving after discovery scanning paused.
+        guard isScanningActive else {
             return
         }
 
@@ -990,7 +1020,35 @@ public final class BluetoothConnectionCoordinator {
     private func setConnectionState(_ newState: ConnectionState) {
         guard connectionState != newState else { return }
         connectionState = newState
+        syncTransportScanning()
         onConnectionStateChange?(newState)
+    }
+
+    private func syncTransportScanning(forceRestart: Bool = false) {
+        let shouldScan = isStarted
+            && bluetoothState == .authorized
+            && (!connectionState.isConnected || isDiscoveryScanningEnabled)
+
+        if shouldScan {
+            if !isTransportScanning || forceRestart {
+                isTransportScanning = true
+                transport.startScanning()
+            }
+            if !isScanningActive {
+                isScanningActive = true
+            }
+        } else {
+            if isTransportScanning {
+                isTransportScanning = false
+                transport.stopScanning()
+            }
+            if isScanningActive {
+                isScanningActive = false
+            }
+            if !nearbyDevices.isEmpty {
+                nearbyDevices.removeAll()
+            }
+        }
     }
 
     private func sortNearbyDevices() {
