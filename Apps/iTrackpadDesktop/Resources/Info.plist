@@ -8,6 +8,8 @@
 	<string>iTrackpad Desktop</string>
 	<key>CFBundleExecutable</key>
 	<string>iTrackpadDesktop</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.itrackpad.desktop</string>
 	<key>CFBundleInfoDictionaryVersion</key>

@@ -16,9 +16,15 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PACKAGE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 INFO_PLIST="$PACKAGE_DIR/Resources/Info.plist"
+APP_ICON="$PACKAGE_DIR/Resources/AppIcon.icns"
 
 if [[ ! -f "$INFO_PLIST" ]]; then
     echo "Missing Info.plist at $INFO_PLIST" >&2
+    exit 1
+fi
+
+if [[ ! -f "$APP_ICON" ]]; then
+    echo "Missing AppIcon.icns at $APP_ICON" >&2
     exit 1
 fi
 
@@ -36,12 +42,14 @@ fi
 APP_BUNDLE="$PACKAGE_DIR/.build/$CONFIGURATION/iTrackpad Desktop.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
+RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$MACOS_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$EXECUTABLE_PATH" "$MACOS_DIR/iTrackpadDesktop"
 cp "$INFO_PLIST" "$CONTENTS_DIR/Info.plist"
+cp "$APP_ICON" "$RESOURCES_DIR/AppIcon.icns"
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
 codesign --force --deep --sign "${SIGNING_IDENTITY:--}" "$APP_BUNDLE"

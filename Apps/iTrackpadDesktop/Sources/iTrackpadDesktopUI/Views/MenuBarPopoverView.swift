@@ -67,7 +67,7 @@ public struct MenuBarPopoverView: View {
                     Image(systemName: "power")
                         .font(.caption.weight(.medium))
                         .frame(width: 16)
-                    Text("Quit iTrackpad Desktop")
+                    Text("Quit")
                         .font(.caption.weight(.medium))
                         .lineLimit(1)
                     Spacer(minLength: 4)
