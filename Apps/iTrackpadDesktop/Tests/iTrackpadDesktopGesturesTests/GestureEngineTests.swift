@@ -688,6 +688,12 @@ struct GestureEngineTests {
             return false
         })
 
+        // A click closes Mission Control before the next swipe down.
+        _ = engine.process(makeFrame(timeSeconds: 0.70, touches: [
+            makeTouch(id: 1, phase: .began, xMM: 40, yMM: 20),
+        ]))
+        #expect(engine.process(makeFrame(timeSeconds: 0.75, touches: [])) == [.leftClick(clickCount: 1)])
+
         // 4F swipe down -> discrete App Exposé
         _ = engine.process(makeFrame(timeSeconds: 1.00, touches: [
             makeTouch(id: 1, phase: .began, xMM: 40, yMM: 20),
@@ -727,6 +733,104 @@ struct GestureEngineTests {
         } else {
             Issue.record("Expected Spaces .began, got \(spacesBegan)")
         }
+    }
+
+    private func verticalSwipeActions(
+        _ engine: inout GestureEngine,
+        fingers: Int,
+        offsets: [Double],
+        startTime: Double = 0
+    ) -> [SynthesizedAction] {
+        var actions: [SynthesizedAction] = []
+        for (index, offset) in ([0.0] + offsets).enumerated() {
+            let touches = (0..<fingers).map { finger in
+                makeTouch(id: UInt8(finger), phase: index == 0 ? .began : .moved,
+                          xMM: 40 + Double(finger) * 10, yMM: 30 + offset)
+            }
+            actions += engine.process(makeFrame(timeSeconds: startTime + Double(index) * 0.02, touches: touches))
+        }
+        actions += engine.process(makeFrame(timeSeconds: startTime + Double(offsets.count + 1) * 0.02, touches: []))
+        return actions
+    }
+
+    @Test("Fresh Mission Control swipe down emits negative progress and commits",
+          arguments: [3, 4])
+    func missionControlSwipeDown(fingers: Int) {
+        var engine = GestureEngine(settings: TrackpadSettings(
+            missionControl: fingers == 3 ? .threeFingers : .fourFingers,
+            appExpose: .off
+        ))
+        let actions = verticalSwipeActions(&engine, fingers: fingers, offsets: [5, 9])
+        guard actions.count == 3,
+              case .dockSwipe(.missionControl, .none, let beganProgress, _, let beganDY, .began, nil) = actions[0],
+              case .dockSwipe(.missionControl, .none, let changedProgress, _, let changedDY, .changed, nil) = actions[1],
+              case .dockSwipe(.missionControl, .none, let endedProgress, 0, 0, .ended, let velocity?) = actions[2]
+        else {
+            Issue.record("Expected a continuous Mission Control commit, got \(actions)")
+            return
+        }
+        #expect(beganProgress < 0)
+        #expect(beganDY > 0)
+        #expect(changedProgress < beganProgress)
+        #expect(changedDY > 0)
+        #expect(endedProgress == changedProgress)
+        #expect(velocity < -1.2)
+    }
+
+    @Test("Mission Control cancels short or reversed swipes in both directions",
+          arguments: [3, 4], [-1.0, 1.0])
+    func missionControlSwipeCancellation(fingers: Int, direction: Double) {
+        var engine = GestureEngine(settings: TrackpadSettings(
+            missionControl: fingers == 3 ? .threeFingers : .fourFingers,
+            appExpose: .off
+        ))
+        let short = verticalSwipeActions(&engine, fingers: fingers, offsets: [5 * direction])
+        if case .dockSwipe(.missionControl, .none, let progress, 0, 0, .cancelled, 0) = short.last {
+            #expect(progress * direction < 0)
+        } else {
+            Issue.record("Expected a short swipe to cancel, got \(short)")
+        }
+
+        let reversed = verticalSwipeActions(
+            &engine, fingers: fingers, offsets: [6 * direction, 18 * direction, -3 * direction], startTime: 1
+        )
+        if case .dockSwipe(.missionControl, .none, let progress, 0, 0, .cancelled, 0) = reversed.last {
+            #expect(progress * direction > 0)
+        } else {
+            Issue.record("Expected reversal past zero to cancel, got \(reversed)")
+        }
+    }
+
+    @Test("Shared swipe setting dismisses Mission Control before triggering App Exposé",
+          arguments: [3, 4])
+    func missionControlAndAppExposeRouting(fingers: Int) {
+        let fingerSetting: MultiFingerSwipeMode = fingers == 3 ? .threeFingers : .fourFingers
+        var engine = GestureEngine(settings: TrackpadSettings(
+            hapticFeedbackEnabled: false,
+            missionControl: fingerSetting,
+            appExpose: fingerSetting
+        ))
+        let opened = verticalSwipeActions(&engine, fingers: fingers, offsets: [-5, -20])
+        guard case .dockSwipe(.missionControl, .none, _, 0, 0, .ended, let openVelocity?) = opened.last else {
+            Issue.record("Expected Mission Control to open, got \(opened)")
+            return
+        }
+        #expect(openVelocity > 0)
+
+        let dismissed = verticalSwipeActions(&engine, fingers: fingers, offsets: [5, 20], startTime: 1)
+        if case .dockSwipe(.missionControl, .none, let progress, 0, 0, .ended, let closeVelocity?) = dismissed.last {
+            #expect(progress < 0)
+            #expect(closeVelocity < 0)
+        } else {
+            Issue.record("Expected Mission Control to dismiss, got \(dismissed)")
+        }
+
+        #expect(verticalSwipeActions(&engine, fingers: fingers, offsets: [6], startTime: 2).isEmpty)
+        #expect(verticalSwipeActions(&engine, fingers: fingers, offsets: [6, 10, 20], startTime: 3) == [.appExpose])
+
+        engine.settings.missionControl = .off
+        #expect(verticalSwipeActions(&engine, fingers: fingers, offsets: [-5, -20], startTime: 4).isEmpty)
+        #expect(verticalSwipeActions(&engine, fingers: fingers, offsets: [5, 20], startTime: 5) == [.appExpose])
     }
 
     @Test("4F Show Desktop supports spread commit, reverse pinch-in commit, and mid-gesture cancel")
