@@ -111,10 +111,13 @@ public struct GestureEngine: Sendable {
     // DockSwipe & Show Desktop state
     private var dockCumProgress: Double = 0
     private var dockVel: Double = 0
+    private var dockVerticalDirectionSign: Double = 1.0
     private var dockHorizontalSign: Double = 1.0
     private var startMeanRadiusMM: Double = 0
     private var lastMeanRadiusMM: Double = 0
     private var showDesktopTouchCount: Int = 0
+    // Tracks Mission Control opened by a committed iTrackpad gesture.
+    private var isMissionControlLikelyOpen: Bool = false
 
     /// Creates a gesture engine configured with `settings` and physical Touch Surface dimensions.
     public init(
@@ -293,6 +296,7 @@ public struct GestureEngine: Sendable {
                 if totalTravelMM >= 2.2 || heldSeconds >= 0.22 {
                     isDoubleTapDragCandidate = false
                     mode = .oneFingerTapDrag
+                    isMissionControlLikelyOpen = false
                     actions.append(.leftDown)
                     if stepMM > 0.01 {
                         let gain = cursorGain(speedMMPerSec: stepMM / dt)
@@ -430,6 +434,7 @@ public struct GestureEngine: Sendable {
             if settings.threeFingerDragEnabled {
                 if moveDist > 1.5 {
                     mode = .threeFingerDrag
+                    isMissionControlLikelyOpen = false
                     actions.append(.leftDown)
                     appendHapticIfEnabled(into: &actions)
                     if stepMM > 0.01 {
@@ -454,15 +459,7 @@ public struct GestureEngine: Sendable {
                         beginHorizontalDockSwipe(totalDX: totalDX, fingerCount: 3, into: &actions)
                     }
                 } else {
-                    if totalDY < 0 && settings.effectiveMissionControl == .threeFingers {
-                        beginVerticalMissionControl(totalDY: totalDY, fingerCount: 3, into: &actions)
-                    } else if totalDY > 0 && settings.effectiveAppExpose == .threeFingers {
-                        if totalDY >= 8.0 && abs(totalDY) > abs(totalDX) * 1.2 {
-                            mode = .discreteGestureCompleted
-                            actions.append(.appExpose)
-                            appendHapticIfEnabled(into: &actions)
-                        }
-                    }
+                    routeVerticalSwipe(totalDX: totalDX, totalDY: totalDY, fingerCount: 3, into: &actions)
                 }
             }
 
@@ -506,15 +503,7 @@ public struct GestureEngine: Sendable {
 
             if moveDist > 3.2 {
                 if abs(totalDY) >= abs(totalDX) {
-                    if totalDY < 0 && settings.effectiveMissionControl == .fourFingers {
-                        beginVerticalMissionControl(totalDY: totalDY, fingerCount: 4, into: &actions)
-                    } else if totalDY > 0 && settings.effectiveAppExpose == .fourFingers {
-                        if totalDY >= 8.0 && abs(totalDY) > abs(totalDX) * 1.2 {
-                            mode = .discreteGestureCompleted
-                            actions.append(.appExpose)
-                            appendHapticIfEnabled(into: &actions)
-                        }
-                    }
+                    routeVerticalSwipe(totalDX: totalDX, totalDY: totalDY, fingerCount: 4, into: &actions)
                 } else if settings.effectiveSwipeBetweenFullScreenApps == .fourFingers {
                     beginHorizontalDockSwipe(totalDX: totalDX, fingerCount: 4, into: &actions)
                 }
@@ -720,12 +709,33 @@ public struct GestureEngine: Sendable {
         showDesktopTouchCount = active.count
     }
 
+    private mutating func routeVerticalSwipe(
+        totalDX: Double,
+        totalDY: Double,
+        fingerCount: Int,
+        into actions: inout [SynthesizedAction]
+    ) {
+        let swipeSetting: MultiFingerSwipeMode = fingerCount == 3 ? .threeFingers : .fourFingers
+        let missionControlMatches = settings.effectiveMissionControl == swipeSetting
+        let appExposeMatches = settings.effectiveAppExpose == swipeSetting
+        if missionControlMatches,
+           totalDY < 0 || (totalDY > 0 && (!appExposeMatches || isMissionControlLikelyOpen))
+        {
+            beginVerticalMissionControl(totalDY: totalDY, fingerCount: fingerCount, into: &actions)
+        } else if appExposeMatches, totalDY >= 8.0, totalDY > abs(totalDX) * 1.2 {
+            mode = .discreteGestureCompleted
+            actions.append(.appExpose)
+            appendHapticIfEnabled(into: &actions)
+        }
+    }
+
     private mutating func beginVerticalMissionControl(
         totalDY: Double,
         fingerCount: Int,
         into actions: inout [SynthesizedAction]
     ) {
         mode = .dockSwipeVertical(fingerCount: fingerCount)
+        dockVerticalDirectionSign = totalDY < 0 ? 1.0 : -1.0
         let step = -totalDY / 45.0
         dockCumProgress = step
         dockVel = 0.0
@@ -778,6 +788,7 @@ public struct GestureEngine: Sendable {
                Self.isElapsedWithin(from: sessionStartTime, to: now, threshold: 0.22),
                totalTravelMM < 3.5
             {
+                isMissionControlLikelyOpen = false
                 if isCornerSecondaryClick(normX: startNormCentroidX, normY: startNormCentroidY) {
                     tapCount = 0
                     lastTapTime = nil
@@ -831,6 +842,7 @@ public struct GestureEngine: Sendable {
                     } else if settings.secondaryClickMode == .twoFingerTap {
                         lastTwoFingerTapTime = now
                         lastTwoFingerTapCentroidMM = startCentroidMM
+                        isMissionControlLikelyOpen = false
                         actions.append(.rightClick)
                         appendHapticIfEnabled(into: &actions)
                     }
@@ -838,6 +850,7 @@ public struct GestureEngine: Sendable {
                     lastTwoFingerTapTime = now
                     lastTwoFingerTapCentroidMM = startCentroidMM
                     if settings.secondaryClickMode == .twoFingerTap {
+                        isMissionControlLikelyOpen = false
                         actions.append(.rightClick)
                         appendHapticIfEnabled(into: &actions)
                     }
@@ -871,7 +884,12 @@ public struct GestureEngine: Sendable {
             }
 
         case .dockSwipeVertical:
-            let shouldCancel = cancelled || dockCumProgress <= 0.0 || (dockCumProgress < 0.25 && dockVel < 1.2)
+            let signedProgress = dockCumProgress * dockVerticalDirectionSign
+            let signedVelocity = dockVel * dockVerticalDirectionSign
+            let shouldCancel = cancelled || signedProgress <= 0.0 || (signedProgress < 0.25 && signedVelocity < 1.2)
+            if !shouldCancel {
+                isMissionControlLikelyOpen = dockVerticalDirectionSign > 0
+            }
             actions.append(
                 .dockSwipe(
                     motion: .missionControl,
@@ -886,6 +904,9 @@ public struct GestureEngine: Sendable {
 
         case .dockSwipeHorizontal:
             let shouldCancel = cancelled || dockCumProgress <= 0.0 || (dockCumProgress < 0.25 && dockVel < 1.2)
+            if !shouldCancel {
+                isMissionControlLikelyOpen = false
+            }
             actions.append(
                 .dockSwipe(
                     motion: .spaces,
@@ -913,6 +934,7 @@ public struct GestureEngine: Sendable {
                     )
                 )
             } else {
+                isMissionControlLikelyOpen = false
                 let alignedVelocity = (dockVel * dockCumProgress > 0 && abs(dockVel) >= 1.5)
                     ? dockVel
                     : copysign(3.5, dockCumProgress)
@@ -999,6 +1021,7 @@ public struct GestureEngine: Sendable {
         scrollRemY = 0
         dockCumProgress = 0
         dockVel = 0
+        dockVerticalDirectionSign = 1.0
         startMeanRadiusMM = 0
         lastMeanRadiusMM = 0
         showDesktopTouchCount = 0
@@ -1006,6 +1029,7 @@ public struct GestureEngine: Sendable {
 
     private mutating func clearAllState() {
         clearSessionState()
+        isMissionControlLikelyOpen = false
         stopMomentumState()
         lastFrameTime = nil
         lastTapTime = nil
